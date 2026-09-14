@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { prisma } from "@/lib/db";
+import { isMataSede } from "@/lib/clientProfiles";
+import { deriveCampaignResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
 
 function parseDateOnly(value: string) {
   const [y, m, d] = value.split("-").map(Number);
@@ -22,6 +24,7 @@ export async function GET(
   const periodo = sp.get("periodo") ?? "90";
   const dataInicioParam = sp.get("dataInicio");
   const dataFimParam = sp.get("dataFim");
+  const escopo = sp.get("escopo"); // "vendas" | "engajamento" | null
 
   const diasFallback = Math.min(365, Math.max(7, parseInt(periodo, 10) || 90));
   const dataFim = new Date();
@@ -44,6 +47,10 @@ export async function GET(
   }
 
   const canalFilter = canal === "geral" ? undefined : canal.toUpperCase();
+  // Mata Sede Análise Meta: só campanhas de vendas (salvo escopo explícito)
+  const filterVendasOnly =
+    escopo === "vendas" ||
+    (escopo !== "engajamento" && isMataSede(cliente) && canal === "meta");
 
   if (nivel === "campanhas") {
     // Group FatoMidiaDiario by campaignName with full metrics
@@ -124,28 +131,9 @@ export async function GET(
       }
     }
 
-    // Derive result type and primary metric per campaign
-    type ResultType = "vendas" | "leads" | "conversas" | "visitas" | "alcance";
-    function deriveResultType(v: { purchases: number; leads: number; conversas: number; profileVisits: number }, nome: string): ResultType {
-      if (v.purchases > 0) return "vendas";
-      // Dominant metric wins between leads vs conversas: WhatsApp messaging campaigns
-      // often register a handful of incidental "leads" alongside hundreds of real conversas
-      // (and vice-versa for lead-form campaigns). Pick whichever is materially bigger.
-      if (v.leads > 0 && v.leads >= v.conversas) return "leads";
-      // Same rule for profileVisits vs conversas (Instagram engagement campaigns).
-      if (v.profileVisits > v.conversas) return "visitas";
-      if (v.conversas > 0) return "conversas";
-      if (v.leads > 0) return "leads";
-      if (v.profileVisits > 0) return "visitas";
-      const n = nome.toLowerCase();
-      if (/whatsapp|mensagem|message/.test(n)) return "conversas";
-      if (/instagram|perfil|engajamento|engagement|alcance|reach|awareness/.test(n)) return "alcance";
-      return "alcance";
-    }
-
     const campanhas = Array.from(byCampanha.entries())
       .map(([nome, v]) => {
-        const resultType = deriveResultType(v, nome);
+        const resultType = deriveCampaignResultType(v, nome);
         const resultados = resultType === "vendas" ? v.purchases : resultType === "leads" ? v.leads : resultType === "conversas" ? v.conversas : resultType === "visitas" ? v.profileVisits : null;
         const custoResultado = resultados && resultados > 0 ? v.investimento / resultados : null;
         return {
@@ -171,6 +159,7 @@ export async function GET(
         };
       })
       .filter(c => c.investimento > 1)
+      .filter(c => !filterVendasOnly || isVendasResultType(c.resultType))
       .sort((a, b) => b.investimento - a.investimento);
 
     return NextResponse.json({ nivel: "campanhas", campanhas });

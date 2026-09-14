@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { outcomeCountForFato } from "@/lib/metrics/fatoMidiaOutcome";
-import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isAcademyAmericana, isClinicaESpa, isImobClient } from "@/lib/clientProfiles";
+import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isClinicaESpa, isImobClient, isMataSede } from "@/lib/clientProfiles";
+import { deriveCampaignResultType, isEngajamentoResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
 
 export async function GET(
   request: NextRequest,
@@ -65,11 +66,74 @@ export async function GET(
   });
 
   const isVisitasCliente = isFlorien(cliente);
-  const isComprasCliente = isDor(cliente) || isGranarolo(cliente);
+  const isComprasCliente = isDor(cliente) || isGranarolo(cliente) || isMataSede(cliente);
   const isKombuchaCliente = isKombucha(cliente);
   const isBeBlueCliente = isBeBlueSchool(cliente);
-  const isAcademyCliente = isAcademyAmericana(cliente);
   const isConversasCliente = isClinicaESpa(cliente) && !isImobClient(cliente);
+  // Mata Sede Meta: Análise só com campanhas de vendas (engajamento vai para Social Media)
+  const salesOnlyMeta = isMataSede(cliente) && canal === "meta";
+
+  type CampFull = {
+    leads: number;
+    pv: number;
+    conversas: number;
+    purchases: number;
+    inv: number;
+    impressoes: number;
+    cliques: number;
+    valorConversao: number;
+    addToCart: number;
+    landingPageViews: number;
+    canal: string;
+  };
+  const byCamp = new Map<string, CampFull>();
+  for (const r of rows) {
+    const cn = (r.campaignName ?? "").trim() || "__sem_nome__";
+    const existing = byCamp.get(cn) ?? {
+      leads: 0, pv: 0, conversas: 0, purchases: 0, inv: 0,
+      impressoes: 0, cliques: 0, valorConversao: 0, addToCart: 0, landingPageViews: 0,
+      canal: r.canal,
+    };
+    byCamp.set(cn, {
+      leads: existing.leads + r.leads,
+      pv: existing.pv + (r.profileVisits ?? 0),
+      conversas: existing.conversas + (r.messagingConversationsStarted ?? 0),
+      purchases: existing.purchases + (r.purchases ?? 0),
+      inv: existing.inv + Number(r.investimento),
+      impressoes: existing.impressoes + r.impressoes,
+      cliques: existing.cliques + r.cliques,
+      valorConversao: existing.valorConversao + Number(r.websitePurchasesConversionValue ?? 0),
+      addToCart: existing.addToCart + (r.addToCart ?? 0),
+      landingPageViews: existing.landingPageViews + (r.landingPageViews ?? 0),
+      canal: r.canal,
+    });
+  }
+
+  const vendasNames = new Set<string>();
+  let investimentoLeads = 0;
+  let investimentoProfileVisits = 0;
+  let investimentoConversas = 0;
+  let investimentoVendas = 0;
+  let investimentoEngajamento = 0;
+  let investimentoTotalBruto = 0;
+
+  for (const [nome, totals] of byCamp.entries()) {
+    investimentoTotalBruto += totals.inv;
+    const resultType = deriveCampaignResultType(
+      { purchases: totals.purchases, leads: totals.leads, conversas: totals.conversas, profileVisits: totals.pv },
+      nome
+    );
+    if (isVendasResultType(resultType)) {
+      vendasNames.add(nome);
+      investimentoVendas += totals.inv;
+    }
+    if (isEngajamentoResultType(resultType)) {
+      investimentoEngajamento += totals.inv;
+    }
+    if (totals.leads > 0) investimentoLeads += totals.inv;
+    if (totals.pv > 0) investimentoProfileVisits += totals.inv;
+    if (totals.conversas > 0) investimentoConversas += totals.inv;
+  }
 
   let totalInvestimento = 0;
   let totalLeads = 0;
@@ -82,46 +146,24 @@ export async function GET(
   let totalAddToCart = 0;
   let totalLandingPageViews = 0;
 
-  // 2-pass grouping by campaign to correctly attribute investment per objective.
-  // Applies to all clients: a campaign is classified by its primary result type.
-  // This ensures days with $0 results still count toward cost-per-result (campaigns spend on zero-result days).
-  let investimentoLeads = 0;
-  let investimentoProfileVisits = 0;
-  let investimentoConversas = 0;
-  {
-    type CampAgg = { leads: number; pv: number; conversas: number; inv: number };
-    const bycamp = new Map<string, CampAgg>();
-    for (const r of rows) {
-      const cn = (r as { campaignName?: string }).campaignName ?? "";
-      const existing = bycamp.get(cn) ?? { leads: 0, pv: 0, conversas: 0, inv: 0 };
-      bycamp.set(cn, {
-        leads: existing.leads + r.leads,
-        pv: existing.pv + ((r as { profileVisits?: number }).profileVisits ?? 0),
-        conversas: existing.conversas + (r.messagingConversationsStarted ?? 0),
-        inv: existing.inv + Number(r.investimento),
-      });
-    }
-    for (const totals of bycamp.values()) {
-      if (totals.leads > 0) investimentoLeads += totals.inv;
-      if (totals.pv > 0) investimentoProfileVisits += totals.inv;
-      if (totals.conversas > 0) investimentoConversas += totals.inv;
-    }
-  }
-
   for (const r of rows) {
+    const cn = (r.campaignName ?? "").trim() || "__sem_nome__";
+    // Sales-only: skip non-vendas Meta rows for Mata Sede Análise
+    if (salesOnlyMeta && !vendasNames.has(cn)) continue;
+
     const inv = Number(r.investimento);
     totalInvestimento += inv;
     totalConversas += r.messagingConversationsStarted ?? 0;
-    const pv = (r as { profileVisits?: number }).profileVisits ?? 0;
+    const pv = r.profileVisits ?? 0;
     totalProfileVisits += pv;
-    totalAddToCart += (r as { addToCart?: number }).addToCart ?? 0;
-    totalLandingPageViews += (r as { landingPageViews?: number }).landingPageViews ?? 0;
+    totalAddToCart += r.addToCart ?? 0;
+    totalLandingPageViews += r.landingPageViews ?? 0;
     totalLeads += isVisitasCliente && r.canal !== "GOOGLE"
       ? pv
       : isKombuchaCliente && r.canal !== "GOOGLE"
-        ? ((r as { addToCart?: number }).addToCart ?? 0)
+        ? (r.addToCart ?? 0)
         : isBeBlueCliente && r.canal !== "GOOGLE"
-          ? ((r as { landingPageViews?: number }).landingPageViews ?? 0)
+          ? (r.landingPageViews ?? 0)
           : isConversasCliente && r.canal !== "GOOGLE"
             ? (r.messagingConversationsStarted ?? 0)
             : outcomeCountForFato(r.canal, r.leads, r.conversoes, undefined, isComprasCliente && r.canal !== "GOOGLE");
@@ -175,5 +217,13 @@ export async function GET(
     custoPorVisita: Math.round(custoPorVisita * 100) / 100,
     addToCart: totalAddToCart,
     landingPageViews: totalLandingPageViews,
+    ...(salesOnlyMeta
+      ? {
+          investimentoVendas: Math.round(investimentoVendas * 100) / 100,
+          investimentoEngajamento: Math.round(investimentoEngajamento * 100) / 100,
+          investimentoTotal: Math.round(investimentoTotalBruto * 100) / 100,
+          escopo: "vendas",
+        }
+      : {}),
   });
 }

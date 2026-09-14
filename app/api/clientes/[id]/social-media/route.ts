@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { resolveMetaCredentials } from "@/lib/config/resolveIntegracao";
 import { discoverInstagramId } from "@/lib/sync/discoverInstagramId";
+import { findClienteById } from "@/lib/repositories/clientesRepository";
+import { isMataSede } from "@/lib/clientProfiles";
+import { deriveCampaignResultType, isEngajamentoResultType } from "@/lib/meta/campaignResultType";
 
 const GRAPH = "https://graph.facebook.com/v19.0";
 
@@ -51,16 +54,126 @@ export async function GET(
 
   const igId = await discoverInstagramId(clienteId);
 
-  if (!igId) {
-    return NextResponse.json({ configured: false });
-  }
-
   // --- Date range ---
   const now = new Date();
   const rangeStart = dataInicio
     ? new Date(dataInicio + "T00:00:00")
     : (() => { const d = new Date(now); d.setMonth(d.getMonth() - 12); d.setDate(1); d.setHours(0, 0, 0, 0); return d; })();
   const rangeEnd = dataFim ? new Date(dataFim + "T23:59:59") : now;
+
+  const fmtDate = (d: Date) =>
+    d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).replace(".", "");
+  const periodoLabel = `${fmtDate(rangeStart)} a ${fmtDate(rangeEnd)}`;
+
+  async function buildPagoEngajamento(novosSeguidoresPeriodo: number) {
+    const cliente = await findClienteById(clienteId);
+    if (!isMataSede(cliente)) return null;
+
+    const fatos = await prisma.fatoMidiaDiario.findMany({
+      where: {
+        clienteId,
+        canal: "META",
+        data: { gte: rangeStart, lte: rangeEnd },
+        NOT: { campaignName: "" },
+      },
+      select: {
+        campaignName: true,
+        investimento: true,
+        impressoes: true,
+        cliques: true,
+        purchases: true,
+        leads: true,
+        messagingConversationsStarted: true,
+        profileVisits: true,
+      },
+    });
+
+    type CampAgg = {
+      investimento: number;
+      impressoes: number;
+      cliques: number;
+      purchases: number;
+      leads: number;
+      conversas: number;
+      profileVisits: number;
+    };
+    const byCamp = new Map<string, CampAgg>();
+    for (const f of fatos) {
+      const nome = f.campaignName.trim() || "Campanha sem nome";
+      const existing = byCamp.get(nome) ?? {
+        investimento: 0, impressoes: 0, cliques: 0, purchases: 0, leads: 0, conversas: 0, profileVisits: 0,
+      };
+      byCamp.set(nome, {
+        investimento: existing.investimento + Number(f.investimento),
+        impressoes: existing.impressoes + f.impressoes,
+        cliques: existing.cliques + f.cliques,
+        purchases: existing.purchases + (f.purchases ?? 0),
+        leads: existing.leads + f.leads,
+        conversas: existing.conversas + (f.messagingConversationsStarted ?? 0),
+        profileVisits: existing.profileVisits + (f.profileVisits ?? 0),
+      });
+    }
+
+    const campanhasEngaj = Array.from(byCamp.entries())
+      .map(([nome, v]) => {
+        const resultType = deriveCampaignResultType(v, nome);
+        return { nome, resultType, ...v };
+      })
+      .filter((c) => isEngajamentoResultType(c.resultType) && c.investimento > 1)
+      .sort((a, b) => b.investimento - a.investimento);
+
+    const investimentoEngajamento = campanhasEngaj.reduce((s, c) => s + c.investimento, 0);
+    const impressoes = campanhasEngaj.reduce((s, c) => s + c.impressoes, 0);
+    const cliques = campanhasEngaj.reduce((s, c) => s + c.cliques, 0);
+    const profileVisits = campanhasEngaj.reduce((s, c) => s + c.profileVisits, 0);
+    const custoPorVisita = profileVisits > 0 ? investimentoEngajamento / profileVisits : null;
+    const custoPorSeguidor = novosSeguidoresPeriodo > 0 ? investimentoEngajamento / novosSeguidoresPeriodo : null;
+
+    return {
+      investimentoEngajamento: Math.round(investimentoEngajamento * 100) / 100,
+      impressoes,
+      cliques,
+      profileVisits,
+      custoPorVisita: custoPorVisita != null ? Math.round(custoPorVisita * 100) / 100 : null,
+      novosSeguidores: novosSeguidoresPeriodo,
+      custoPorSeguidor: custoPorSeguidor != null ? Math.round(custoPorSeguidor * 100) / 100 : null,
+      campanhas: campanhasEngaj.map((c) => ({
+        nome: c.nome,
+        resultType: c.resultType,
+        investimento: Math.round(c.investimento * 100) / 100,
+        impressoes: c.impressoes,
+        cliques: c.cliques,
+        profileVisits: c.profileVisits,
+        custoPorVisita: c.profileVisits > 0 ? Math.round((c.investimento / c.profileVisits) * 100) / 100 : null,
+      })),
+    };
+  }
+
+  if (!igId) {
+    const pagoOnly = await buildPagoEngajamento(0);
+    if (!pagoOnly) {
+      return NextResponse.json({ configured: false });
+    }
+    return NextResponse.json({
+      configured: true,
+      source: "ads-only",
+      profile: { nome: "", followersTotal: 0 },
+      period: {
+        alcanceTotal: 0,
+        engajamentoTotal: 0,
+        novosSeguidores: 0,
+        taxaEngajamento: 0,
+        curtidasTotal: 0,
+        comentariosTotal: 0,
+      },
+      periodoLabel,
+      monthly: [],
+      weeklyData: null,
+      topPosts: [],
+      demographics: null,
+      pago: pagoOnly,
+    });
+  }
 
   const startKey = `${rangeStart.getFullYear()}-${String(rangeStart.getMonth() + 1).padStart(2, "0")}`;
   const endKey   = `${rangeEnd.getFullYear()}-${String(rangeEnd.getMonth() + 1).padStart(2, "0")}`;
@@ -378,10 +491,8 @@ export async function GET(
     }
   }
 
-  // Period label
-  const fmtDate = (d: Date) =>
-    d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).replace(".", "");
-  const periodoLabel = `${fmtDate(rangeStart)} a ${fmtDate(rangeEnd)}`;
+  // Period label already computed above
+  const pago = await buildPagoEngajamento(novosSeguidoresTotal);
 
   return NextResponse.json({
     configured: true,
@@ -400,5 +511,6 @@ export async function GET(
     weeklyData,
     topPosts,
     demographics,
+    pago,
   });
 }

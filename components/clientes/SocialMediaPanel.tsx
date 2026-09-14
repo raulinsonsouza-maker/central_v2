@@ -18,7 +18,7 @@ import {
 } from "recharts";
 import {
   Users, Heart, Eye, TrendingUp, Instagram, ImageIcon,
-  MessageCircle, ThumbsUp, X, ChevronRight,
+  MessageCircle, ThumbsUp, X, ChevronRight, DollarSign, UserPlus, MousePointerClick,
 } from "lucide-react";
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -60,6 +60,25 @@ interface Demographics {
   cidades: Array<{ cidade: string; seguidores: number }>;
 }
 
+interface PagoEngajamento {
+  investimentoEngajamento: number;
+  impressoes: number;
+  cliques: number;
+  profileVisits: number;
+  custoPorVisita: number | null;
+  novosSeguidores: number;
+  custoPorSeguidor: number | null;
+  campanhas: Array<{
+    nome: string;
+    resultType: string;
+    investimento: number;
+    impressoes: number;
+    cliques: number;
+    profileVisits: number;
+    custoPorVisita: number | null;
+  }>;
+}
+
 interface SocialMediaData {
   configured: boolean;
   error?: string;
@@ -77,6 +96,7 @@ interface SocialMediaData {
   weeklyData?: WeekRow[] | null;
   topPosts?: Post[];
   demographics?: Demographics | null;
+  pago?: PagoEngajamento | null;
 }
 
 interface Props {
@@ -93,6 +113,10 @@ function fmt(n: number) {
 }
 
 function fmtFull(n: number) { return n.toLocaleString("pt-BR"); }
+
+function fmtBrl(n: number) {
+  return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
 
 function fmtPct(n: number) {
   return n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
@@ -326,7 +350,7 @@ export function SocialMediaPanel({ clienteId, dateFilter }: Props) {
     );
   }
 
-  const { profile, period, monthly, weeklyData, topPosts, demographics, periodoLabel } = data;
+  const { profile, period, monthly, weeklyData, topPosts, demographics, periodoLabel, pago } = data;
 
   // Followers chart data
   const followerChartData = granularity === "semanal" && weeklyData && weeklyData.length > 0
@@ -358,7 +382,82 @@ export function SocialMediaPanel({ clienteId, dateFilter }: Props) {
 
       <div className="space-y-10">
 
+        {/* ── Paid engagement (Mata Sede) ── */}
+        {pago && (
+          <div className="space-y-5">
+            <SectionHeader sub="Meta Ads" title="Engajamento pago" />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <KpiCard
+                icon={<DollarSign className="h-4 w-4" />}
+                label="Invest. engajamento"
+                value={fmtBrl(pago.investimentoEngajamento)}
+                sub="Campanhas de visitas/alcance"
+              />
+              <KpiCard
+                icon={<UserPlus className="h-4 w-4" />}
+                label="Novos seguidores"
+                value={fmt(pago.novosSeguidores)}
+                sub="No período (IG Insights)"
+              />
+              <KpiCard
+                icon={<TrendingUp className="h-4 w-4" />}
+                label="Custo / seguidor"
+                value={pago.custoPorSeguidor != null ? fmtBrl(pago.custoPorSeguidor) : "—"}
+                sub="Invest. engaj. ÷ novos seguidores"
+              />
+              <KpiCard
+                icon={<Eye className="h-4 w-4" />}
+                label="Visitas ao perfil"
+                value={fmt(pago.profileVisits)}
+                sub="Atribuídas às campanhas"
+              />
+              <KpiCard
+                icon={<MousePointerClick className="h-4 w-4" />}
+                label="Custo / visita"
+                value={pago.custoPorVisita != null ? fmtBrl(pago.custoPorVisita) : "—"}
+                sub="Invest. ÷ visitas ao perfil"
+              />
+            </div>
+            <p className="text-[11px] text-[var(--muted-foreground)]">
+              Custo por seguidor usa o crescimento total do Instagram no período (orgânico + pago) como proxy.
+            </p>
+            {pago.campanhas.length > 0 && (
+              <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--muted-foreground)]">
+                      <th className="px-4 py-3">Campanha</th>
+                      <th className="px-4 py-3 text-right">Investimento</th>
+                      <th className="px-4 py-3 text-right">Impressões</th>
+                      <th className="px-4 py-3 text-right">Cliques</th>
+                      <th className="px-4 py-3 text-right">Visitas</th>
+                      <th className="px-4 py-3 text-right">Custo/visita</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pago.campanhas.map((c) => (
+                      <tr key={c.nome} className="border-b border-[var(--border)]/60 last:border-0">
+                        <td className="max-w-[280px] truncate px-4 py-3 font-medium text-[var(--foreground)]" title={c.nome}>
+                          {c.nome}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">{fmtBrl(c.investimento)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{fmt(c.impressoes)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{fmt(c.cliques)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{fmt(c.profileVisits)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {c.custoPorVisita != null ? fmtBrl(c.custoPorVisita) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ── KPI row (6 cards) ── */}
+        {pago && <SectionHeader sub="Instagram" title="Orgânico" />}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <KpiCard
             icon={<Users className="h-4 w-4" />}

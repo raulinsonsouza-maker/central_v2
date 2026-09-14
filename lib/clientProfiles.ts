@@ -13,6 +13,7 @@ export const VITO_BALDUCCI_SLUG = "vito-balducci";
 export const KOMBUCHA_DA_CA_SLUG = "kombucha-da-ca";
 export const BE_BLUE_SCHOOL_SLUG = "be-blue-school";
 export const SOU_ICARAI_SLUG = "sou-icarai";
+export const MATA_SEDE_SLUG = "mata-sede";
 
 export type ClientIdentity = {
   nome?: string | null;
@@ -247,4 +248,18 @@ export function isImobClient(client?: ClientIdentity | null) {
   if (!client) return false;
   if (client.perfilPanel === "imob") return true;
   return isSouIcarai(client) || isAcademyAmericana(client) || isMiranteIncorporadora(client);
+}
+
+export function isMataSede(client?: ClientIdentity | null) {
+  if (!client) return false;
+  if (client.perfilPanel === "mata-sede") return true;
+
+  const slug = normalizeText(client.slug);
+  const nome = normalizeText(client.nome);
+
+  return (
+    slug === MATA_SEDE_SLUG ||
+    nome === "mata sede" ||
+    (slug.includes("mata") && slug.includes("sede"))
+  );
 }

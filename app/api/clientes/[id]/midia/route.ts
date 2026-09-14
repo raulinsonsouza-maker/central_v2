@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { findFatosByClienteAndPeriod } from "@/lib/repositories/fatosMidiaRepository";
 import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { outcomeCountForFato } from "@/lib/metrics/fatoMidiaOutcome";
-import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool } from "@/lib/clientProfiles";
+import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isMataSede } from "@/lib/clientProfiles";
+import { deriveCampaignResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
 import { startOfWeek, endOfWeek, getISOWeek, getYear } from "date-fns";
 
 const MONTH_ABBR = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -44,16 +45,42 @@ export async function GET(
   }
 
   const canalFilter = canal === "geral" ? undefined : canal.toUpperCase();
-  const fatos = await findFatosByClienteAndPeriod(
+  const fatosRaw = await findFatosByClienteAndPeriod(
     id,
     dataInicio,
     dataFim,
     canalFilter
   );
 
+  // Mata Sede Meta: série só com campanhas de vendas
+  const salesOnlyMeta = isMataSede(cliente) && canal === "meta";
+  let fatos = fatosRaw;
+  if (salesOnlyMeta) {
+    type CampAgg = { purchases: number; leads: number; conversas: number; profileVisits: number };
+    const byCamp = new Map<string, CampAgg>();
+    for (const f of fatosRaw) {
+      const cn = ((f as { campaignName?: string }).campaignName ?? "").trim() || "__sem_nome__";
+      const existing = byCamp.get(cn) ?? { purchases: 0, leads: 0, conversas: 0, profileVisits: 0 };
+      byCamp.set(cn, {
+        purchases: existing.purchases + ((f as { purchases?: number }).purchases ?? 0),
+        leads: existing.leads + f.leads,
+        conversas: existing.conversas + ((f as { messagingConversationsStarted?: number }).messagingConversationsStarted ?? 0),
+        profileVisits: existing.profileVisits + ((f as { profileVisits?: number }).profileVisits ?? 0),
+      });
+    }
+    const vendasNames = new Set<string>();
+    for (const [nome, v] of byCamp.entries()) {
+      if (isVendasResultType(deriveCampaignResultType(v, nome))) vendasNames.add(nome);
+    }
+    fatos = fatosRaw.filter((f) => {
+      const cn = ((f as { campaignName?: string }).campaignName ?? "").trim() || "__sem_nome__";
+      return vendasNames.has(cn);
+    });
+  }
+
   // For profile-visit clients, use profileVisits as the primary outcome metric
   const usesProfileVisits = isFlorien(cliente);
-  const isComprasCliente = isDor(cliente) || isGranarolo(cliente);
+  const isComprasCliente = isDor(cliente) || isGranarolo(cliente) || isMataSede(cliente);
   const isKombuchaCliente = isKombucha(cliente);
   const isBeBlueCliente = isBeBlueSchool(cliente);
   const getLeads = (f: (typeof fatos)[number]) =>
