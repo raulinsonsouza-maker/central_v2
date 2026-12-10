@@ -148,6 +148,8 @@ type DefaultPanelProps = {
   lpViewsMode?: boolean;
   /** Quando true (Radar / perfil SaaS), exibe funil Trial (15 dias) → Assinatura + CAC + ROAS. */
   saasMode?: boolean;
+  /** Título customizado do card de Trials em modo SaaS (ex.: "Trials", "Trials (15 dias)", "Trials (7 dias)"). */
+  saasTrialLabel?: string;
 };
 
 export function DefaultPanel({
@@ -174,6 +176,7 @@ export function DefaultPanel({
   kombuchaMode = false,
   lpViewsMode = false,
   saasMode = false,
+  saasTrialLabel = "Trials",
 }: DefaultPanelProps) {
   const isMensal = agrupamento === "mensal";
   const isDiario = agrupamento === "diario";
@@ -204,7 +207,7 @@ export function DefaultPanel({
               icon={DollarSign}
             />
             <KpiCard
-              title="Trials (15 dias)"
+              title={saasTrialLabel}
               value={trials.toLocaleString("pt-BR")}
               sub="Registros concluídos no site (CAPI)"
               icon={Users}

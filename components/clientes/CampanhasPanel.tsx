@@ -1167,27 +1167,35 @@ interface Props {
   clienteId: string;
   dateFilter: DateFilter;
   canal?: string;
+  produto?: string;
   mqlByCampaignName?: Map<string, number>;
   mqlByAdsetId?: Map<string, number>;
   mqlByAdId?: Map<string, number>;
 }
 
-export function CampanhasPanel({ clienteId, dateFilter, canal = "geral", mqlByCampaignName, mqlByAdsetId, mqlByAdId }: Props) {
+export function CampanhasPanel({ clienteId, dateFilter, canal = "geral", produto, mqlByCampaignName, mqlByAdsetId, mqlByAdId }: Props) {
   const [selectedCampanha, setSelectedCampanha] = React.useState<string | null>(null);
   const [selectedConjunto, setSelectedConjunto] = React.useState<string | null>(null);
   const selectedCampanhaObjRef = React.useRef<Campanha | null>(null);
+
+  React.useEffect(() => {
+    setSelectedCampanha(null);
+    setSelectedConjunto(null);
+    selectedCampanhaObjRef.current = null;
+  }, [produto]);
 
   const nivel = selectedConjunto ? "criativos" : selectedCampanha ? "conjuntos" : "campanhas";
 
   const params = buildParams(dateFilter, {
     canal,
     nivel,
+    ...(produto && produto !== "todos" ? { produto } : {}),
     ...(selectedCampanha ? { campanha: selectedCampanha } : {}),
     ...(selectedConjunto ? { conjunto: selectedConjunto } : {}),
   });
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ["campanhas", clienteId, nivel, selectedCampanha, selectedConjunto, dateFilter],
+    queryKey: ["campanhas", clienteId, nivel, selectedCampanha, selectedConjunto, dateFilter, produto ?? "todos"],
     queryFn: async () => {
       const res = await fetch(`/api/clientes/${clienteId}/campanhas?${params}`);
       if (!res.ok) throw new Error("Erro ao carregar campanhas");

@@ -4,6 +4,7 @@ import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { outcomeCountForFato } from "@/lib/metrics/fatoMidiaOutcome";
 import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isMataSede, isRadar } from "@/lib/clientProfiles";
 import { deriveCampaignResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
+import { matchesSaasProduct, normalizeSaasProduct } from "@/lib/meta/saasProductFilter";
 import { startOfWeek, endOfWeek, getISOWeek, getYear } from "date-fns";
 
 const MONTH_ABBR = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -17,6 +18,7 @@ export async function GET(
   const periodo = request.nextUrl.searchParams.get("periodo") ?? "90";
   const dataInicioParam = request.nextUrl.searchParams.get("dataInicio");
   const dataFimParam = request.nextUrl.searchParams.get("dataFim");
+  const produtoParam = normalizeSaasProduct(request.nextUrl.searchParams.get("produto"));
   const dias = Math.min(365, Math.max(7, parseInt(periodo, 10) || 90));
   const dataFim = new Date();
   const dataInicio = new Date();
@@ -54,7 +56,10 @@ export async function GET(
 
   // Mata Sede Meta: série só com campanhas de vendas
   const salesOnlyMeta = isMataSede(cliente) && canal === "meta";
-  let fatos = fatosRaw;
+  let fatos =
+    isRadar(cliente) && produtoParam !== "todos"
+      ? fatosRaw.filter((f) => matchesSaasProduct((f as { campaignName?: string }).campaignName, produtoParam))
+      : fatosRaw;
   if (salesOnlyMeta) {
     type CampAgg = { purchases: number; leads: number; conversas: number; profileVisits: number };
     const byCamp = new Map<string, CampAgg>();

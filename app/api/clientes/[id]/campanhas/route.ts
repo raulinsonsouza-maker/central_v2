@@ -3,6 +3,7 @@ import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { prisma } from "@/lib/db";
 import { isMataSede, isRadar } from "@/lib/clientProfiles";
 import { deriveCampaignResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
+import { matchesSaasProduct, normalizeSaasProduct } from "@/lib/meta/saasProductFilter";
 
 function parseDateOnly(value: string) {
   const [y, m, d] = value.split("-").map(Number);
@@ -25,6 +26,7 @@ export async function GET(
   const dataInicioParam = sp.get("dataInicio");
   const dataFimParam = sp.get("dataFim");
   const escopo = sp.get("escopo"); // "vendas" | "engajamento" | null
+  const produtoParam = normalizeSaasProduct(sp.get("produto"));
 
   const diasFallback = Math.min(365, Math.max(7, parseInt(periodo, 10) || 90));
   const dataFim = new Date();
@@ -181,6 +183,7 @@ export async function GET(
       })
       .filter(c => c.investimento > 1)
       .filter(c => !filterVendasOnly || isVendasResultType(c.resultType))
+      .filter(c => !isSaasCliente || produtoParam === "todos" || matchesSaasProduct(c.nome, produtoParam))
       .sort((a, b) => b.investimento - a.investimento);
 
     return NextResponse.json({ nivel: "campanhas", campanhas });

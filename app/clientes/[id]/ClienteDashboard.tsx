@@ -17,6 +17,7 @@ import { VarellaMotosPanel } from "@/components/clientes/VarellaMotosPanel";
 import { CampanhasPanel } from "@/components/clientes/CampanhasPanel";
 import { GoogleCampanhasPanel } from "@/components/clientes/GoogleCampanhasPanel";
 import { isHotelFazendaSaoJoao, isTertulia, isVarellaMotos, isMiguelImoveis, isDrFernandoGuena, isClinicaESpa, isDor, isGranarolo, isFlorien, isAcademyAmericana, isVitoBalducci, isKombucha, isBeBlueSchool, isSouIcarai, isImobClient, isMataSede, isRadar } from "@/lib/clientProfiles";
+import { SAAS_PRODUCTS, getSaasTrialLabel, matchesSaasProduct, type SaasProduct } from "@/lib/meta/saasProductFilter";
 import {
   Bar,
   XAxis,
@@ -65,21 +66,23 @@ function buildQueryParams(filter: DateFilter) {
   return params.toString();
 }
 
-async function fetchResumo(id: string, canal: "geral" | "meta" | "google", filter: DateFilter) {
+async function fetchResumo(id: string, canal: "geral" | "meta" | "google", filter: DateFilter, produto?: SaasProduct) {
   const params = new URLSearchParams(buildQueryParams(filter));
   params.set("canal", canal);
+  if (produto && produto !== "todos") params.set("produto", produto);
   const res = await fetch(`/api/clientes/${id}/resumo?${params.toString()}`);
   if (!res.ok) throw new Error("Falha ao carregar resumo");
   return res.json();
 }
 
-async function fetchMidia(id: string, canal: string, filter: DateFilter, preset?: string, agrupamentoOverride?: string) {
-  const params = buildQueryParams(filter);
+async function fetchMidia(id: string, canal: string, filter: DateFilter, preset?: string, agrupamentoOverride?: string, produto?: SaasProduct) {
+  const params = new URLSearchParams(buildQueryParams(filter));
   const autoAgrupamento = (preset === "ytd" || preset === "365d" || preset === "semestreAtual") ? "mensal" : "semanal";
   const agrupamento = agrupamentoOverride ?? autoAgrupamento;
-  const res = await fetch(
-    `/api/clientes/${id}/midia?canal=${canal}&agrupamento=${agrupamento}&${params}`
-  );
+  params.set("canal", canal);
+  params.set("agrupamento", agrupamento);
+  if (produto && produto !== "todos") params.set("produto", produto);
+  const res = await fetch(`/api/clientes/${id}/midia?${params.toString()}`);
   if (!res.ok) throw new Error("Falha ao carregar mídia");
   return res.json();
 }
@@ -530,9 +533,10 @@ export function ClienteDashboard({ id, portalMode = false }: { id: string; porta
       return () => clearTimeout(t);
     }
   }, [clienteLoading, cliente]);
+  const [saasProduct, setSaasProduct] = React.useState<SaasProduct>("todos");
   const { data: resumo } = useQuery({
-    queryKey: ["resumo", id, canal, dateFilter.periodo, dateFilter.dataInicio, dateFilter.dataFim],
-    queryFn: () => fetchResumo(id, canal as "geral" | "meta" | "google", dateFilter),
+    queryKey: ["resumo", id, canal, dateFilter.periodo, dateFilter.dataInicio, dateFilter.dataFim, saasProduct],
+    queryFn: () => fetchResumo(id, canal as "geral" | "meta" | "google", dateFilter, saasProduct),
     enabled: !!id && canal !== "imoveis" && canal !== "crm",
   });
 
@@ -565,8 +569,8 @@ export function ClienteDashboard({ id, portalMode = false }: { id: string; porta
   }, [resumo]);
 
   const { data: midia } = useQuery({
-    queryKey: ["midia", id, canal, presetPeriodo, dateFilter.dataInicio, dateFilter.dataFim, chartAgrupamento],
-    queryFn: () => fetchMidia(id, canal as string, dateFilter, presetPeriodo, isLongPeriod ? undefined : chartAgrupamento),
+    queryKey: ["midia", id, canal, presetPeriodo, dateFilter.dataInicio, dateFilter.dataFim, chartAgrupamento, saasProduct],
+    queryFn: () => fetchMidia(id, canal as string, dateFilter, presetPeriodo, isLongPeriod ? undefined : chartAgrupamento, saasProduct),
     enabled: !!id && canal !== "imoveis" && canal !== "crm",
   });
 
@@ -1050,6 +1054,33 @@ function formatPercentage(value: number) {
           </div>
         </div>
 
+        {/* Seletor de Produto SaaS (Operação Geral / Radar 15d / Temark 7d) */}
+        {isSaasPanel && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-[var(--primary)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--muted-foreground)]">
+                Visão SaaS
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--background)]/60 p-1">
+              {SAAS_PRODUCTS.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => setSaasProduct(p.id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all sm:px-4 ${
+                    saasProduct === p.id
+                      ? "bg-[var(--primary)] text-[var(--primary-foreground)] shadow-md shadow-[var(--primary)]/20"
+                      : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Linha 2: Toggle Análise / Criativos / Lead Scoring — só em Meta e Google */}
         {(canal === "meta" || canal === "google") && (
           <div className="flex items-center gap-1 self-end rounded-xl border border-[var(--border)] bg-[var(--card)] p-1">
@@ -1245,7 +1276,13 @@ function formatPercentage(value: number) {
             </div>
           ) : metaAdsData?.data?.length ? (
             <MetaCriativosGrid
-              ads={metaAdsData.data}
+              ads={
+                isSaasPanel && saasProduct !== "todos"
+                  ? metaAdsData.data.filter((ad: { campaign_name?: string | null; campaignName?: string | null }) =>
+                      matchesSaasProduct(ad.campaign_name ?? ad.campaignName ?? "", saasProduct)
+                    )
+                  : metaAdsData.data
+              }
               formatCurrency={formatCurrency}
               conversasMode={isMiguelImoveis(cliente) || isDrFernandoGuena(cliente) || (isClinicaESpa(cliente) && !isImobClient(cliente))}
               isComprasPanel={isComprasPanel}
@@ -1352,6 +1389,7 @@ function formatPercentage(value: number) {
           kombuchaMode={isKombuchaPanel}
           lpViewsMode={isBeBluePanel}
           saasMode={isSaasPanel}
+          saasTrialLabel={getSaasTrialLabel(saasProduct)}
         />
       )}
 
@@ -1385,6 +1423,7 @@ function formatPercentage(value: number) {
           clienteId={id}
           dateFilter={dateFilter}
           canal={canal}
+          produto={isSaasPanel ? saasProduct : undefined}
         />
       )}
 

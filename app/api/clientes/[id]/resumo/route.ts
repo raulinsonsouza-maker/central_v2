@@ -4,6 +4,7 @@ import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { outcomeCountForFato } from "@/lib/metrics/fatoMidiaOutcome";
 import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isClinicaESpa, isImobClient, isMataSede, isRadar } from "@/lib/clientProfiles";
 import { deriveCampaignResultType, isEngajamentoResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
+import { matchesSaasProduct, normalizeSaasProduct } from "@/lib/meta/saasProductFilter";
 
 export async function GET(
   request: NextRequest,
@@ -14,6 +15,7 @@ export async function GET(
   const periodo = request.nextUrl.searchParams.get("periodo") ?? "30"; // dias
   const dataInicioParam = request.nextUrl.searchParams.get("dataInicio");
   const dataFimParam = request.nextUrl.searchParams.get("dataFim");
+  const produtoParam = normalizeSaasProduct(request.nextUrl.searchParams.get("produto"));
 
   const diasFallback = Math.min(365, Math.max(7, parseInt(periodo, 10) || 30));
   const dataFim = new Date();
@@ -42,7 +44,7 @@ export async function GET(
     return NextResponse.json({ error: "Cliente não encontrado" }, { status: 404 });
   }
 
-  const rows = await prisma.fatoMidiaDiario.findMany({
+  const rowsRaw = await prisma.fatoMidiaDiario.findMany({
     where: {
       clienteId: id,
       data: { gte: dataInicio, lte: dataFim },
@@ -72,6 +74,10 @@ export async function GET(
   const isBeBlueCliente = isBeBlueSchool(cliente);
   const isConversasCliente = isClinicaESpa(cliente) && !isImobClient(cliente);
   const isSaasCliente = isRadar(cliente);
+  const rows =
+    isSaasCliente && produtoParam !== "todos"
+      ? rowsRaw.filter((r) => matchesSaasProduct(r.campaignName, produtoParam))
+      : rowsRaw;
   // Mata Sede Meta: Análise só com campanhas de vendas (engajamento vai para Social Media)
   const salesOnlyMeta = isMataSede(cliente) && canal === "meta";
 
