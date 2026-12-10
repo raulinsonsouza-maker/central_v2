@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { prisma } from "@/lib/db";
-import { isMataSede } from "@/lib/clientProfiles";
+import { isMataSede, isRadar } from "@/lib/clientProfiles";
 import { deriveCampaignResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
 
 function parseDateOnly(value: string) {
@@ -72,6 +72,7 @@ export async function GET(
       faturamento: number;
       conversas: number;
       profileVisits: number;
+      completeRegistrations: number;
       diasAtivos: Set<string>;
     }>();
 
@@ -88,6 +89,7 @@ export async function GET(
         existing.faturamento += Number(fato.websitePurchasesConversionValue);
         existing.conversas += fato.messagingConversationsStarted ?? 0;
         existing.profileVisits += (fato as { profileVisits?: number }).profileVisits ?? 0;
+        existing.completeRegistrations += (fato as { completeRegistrations?: number }).completeRegistrations ?? 0;
         if (Number(fato.investimento) > 0) existing.diasAtivos.add(dateKey);
       } else {
         byCampanha.set(nome, {
@@ -99,6 +101,7 @@ export async function GET(
           faturamento: Number(fato.websitePurchasesConversionValue),
           conversas: fato.messagingConversationsStarted ?? 0,
           profileVisits: (fato as { profileVisits?: number }).profileVisits ?? 0,
+          completeRegistrations: (fato as { completeRegistrations?: number }).completeRegistrations ?? 0,
           diasAtivos: Number(fato.investimento) > 0 ? new Set([dateKey]) : new Set(),
         });
       }
@@ -131,10 +134,27 @@ export async function GET(
       }
     }
 
+    const isSaasCliente = isRadar(cliente);
     const campanhas = Array.from(byCampanha.entries())
       .map(([nome, v]) => {
-        const resultType = deriveCampaignResultType(v, nome);
-        const resultados = resultType === "vendas" ? v.purchases : resultType === "leads" ? v.leads : resultType === "conversas" ? v.conversas : resultType === "visitas" ? v.profileVisits : null;
+        const resultType =
+          isSaasCliente && v.completeRegistrations > 0 && v.purchases === 0
+            ? "leads"
+            : deriveCampaignResultType(
+                { ...v, leads: v.leads > 0 ? v.leads : v.completeRegistrations },
+                nome
+              );
+        const leadsEfetivos = isSaasCliente ? v.completeRegistrations : v.leads > 0 ? v.leads : v.completeRegistrations;
+        const resultados =
+          resultType === "vendas"
+            ? v.purchases
+            : resultType === "leads"
+              ? leadsEfetivos
+              : resultType === "conversas"
+                ? v.conversas
+                : resultType === "visitas"
+                  ? v.profileVisits
+                  : null;
         const custoResultado = resultados && resultados > 0 ? v.investimento / resultados : null;
         return {
           nome,
@@ -143,7 +163,8 @@ export async function GET(
           investimento: v.investimento,
           impressoes: v.impressoes,
           cliques: v.cliques,
-          leads: v.leads,
+          leads: leadsEfetivos,
+          completeRegistrations: v.completeRegistrations,
           purchases: v.purchases,
           faturamento: v.faturamento,
           conversas: v.conversas,
@@ -151,7 +172,7 @@ export async function GET(
           resultType,
           resultados,
           custoResultado,
-          cpl: v.leads > 0 ? v.investimento / v.leads : null,
+          cpl: leadsEfetivos > 0 ? v.investimento / leadsEfetivos : null,
           cpa: v.purchases > 0 ? v.investimento / v.purchases : null,
           ticketMedio: v.purchases > 0 ? v.faturamento / v.purchases : null,
           roas: v.investimento > 0 && v.faturamento > 0 ? v.faturamento / v.investimento : null,

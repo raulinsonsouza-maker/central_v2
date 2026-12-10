@@ -569,6 +569,7 @@ function ClienteForm({
               >
                 <option value="">(padrão — detecta por slug/nome)</option>
                 <option value="ecommerce">E-commerce</option>
+                <option value="saas">SaaS (Trial → Assinatura)</option>
                 <option value="hotel">Hotel / Resort</option>
                 <option value="restaurante">Restaurante / Bar</option>
                 <option value="clinica">Clínica &amp; Saúde</option>

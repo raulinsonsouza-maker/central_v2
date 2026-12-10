@@ -160,6 +160,7 @@ export async function syncMetaCliente(
         profileVisits: payload.profileVisits,
         addToCart: payload.addToCart,
         landingPageViews: payload.landingPageViews,
+        completeRegistrations: payload.completeRegistrations,
         contaId: contaId ?? undefined,
         campaignName: payload.campaignName,
         campaignId: payload.campaignId,

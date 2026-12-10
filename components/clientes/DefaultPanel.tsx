@@ -105,6 +105,11 @@ type DefaultPanelProps = {
     custoPorVisita?: number;
     conversasB2b?: number;
     custoPorConversaB2b?: number;
+    completeRegistrations?: number;
+    custoPorTrial?: number;
+    assinaturas?: number;
+    custoPorAssinatura?: number;
+    taxaTrialAssinatura?: number;
   };
   chartData: Record<string, string | number>[];
   /** Nome da série de conversões/leads no gráfico (ex.: "Conversões" no Google). */
@@ -141,6 +146,8 @@ type DefaultPanelProps = {
   kombuchaMode?: boolean;
   /** Quando true (Be Blue School), usa labels de "View de LP" e mostra custo por view de LP. */
   lpViewsMode?: boolean;
+  /** Quando true (Radar / perfil SaaS), exibe funil Trial (15 dias) → Assinatura + CAC + ROAS. */
+  saasMode?: boolean;
 };
 
 export function DefaultPanel({
@@ -166,22 +173,84 @@ export function DefaultPanel({
   academyEngajamentoMode = false,
   kombuchaMode = false,
   lpViewsMode = false,
+  saasMode = false,
 }: DefaultPanelProps) {
   const isMensal = agrupamento === "mensal";
   const isDiario = agrupamento === "diario";
   const latestPeriod = latestFiveSeries[latestFiveSeries.length - 1]?.periodo;
-  const cplLabel = visitasMode ? "Custo/Visita" : comprasMode ? "Custo/Compra" : miguelImoveisMode ? "Custo/Result." : conversasMode ? "Custo/Conv." : kombuchaMode ? "Custo/Carrinho" : lpViewsMode ? "Custo/View LP" : "CPL";
+  const cplLabel = saasMode ? "Custo/Trial" : visitasMode ? "Custo/Visita" : comprasMode ? "Custo/Compra" : miguelImoveisMode ? "Custo/Result." : conversasMode ? "Custo/Conv." : kombuchaMode ? "Custo/Carrinho" : lpViewsMode ? "Custo/View LP" : "CPL";
 
   const purchases = resumo.purchases ?? 0;
   const valorConversao = resumo.valorConversao ?? 0;
   const custoPorCompra = resumo.custoPorCompra ?? 0;
   const roas = resumo.roas ?? 0;
   const ticketMedio = resumo.ticketMedio ?? 0;
+  const trials = resumo.completeRegistrations ?? resumo.leads ?? 0;
+  const custoPorTrial = resumo.custoPorTrial ?? (trials > 0 ? resumo.investimento / trials : 0);
+  const assinaturas = resumo.assinaturas ?? purchases;
+  const custoPorAssinatura = resumo.custoPorAssinatura ?? custoPorCompra;
+  const taxaTrialAssinatura = resumo.taxaTrialAssinatura ?? (trials > 0 ? (assinaturas / trials) * 100 : 0);
 
   return (
     <>
-      {/* KPI cards — modo e-commerce (Granarolo, D'or) */}
-      {ecommerceGoogleMode ? (
+      {/* KPI cards — modo SaaS (Trial → Assinatura) */}
+      {saasMode ? (
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              title={canal === "google" ? "Investimento Google" : canal === "meta" ? "Investimento Meta" : "Investimento Total"}
+              value={formatCurrency(resumo.investimento)}
+              sub={`${resumo.periodo ?? ""} selecionados`}
+              icon={DollarSign}
+            />
+            <KpiCard
+              title="Trials (15 dias)"
+              value={trials.toLocaleString("pt-BR")}
+              sub="Registros concluídos no site (CAPI)"
+              icon={Users}
+            />
+            <KpiCard
+              title="Custo por Trial"
+              value={custoPorTrial > 0 ? formatCurrency(custoPorTrial) : "—"}
+              sub="Investimento ÷ trials iniciados"
+              icon={Target}
+              accentValue
+            />
+            <KpiCard
+              title="Taxa Trial → Assinatura"
+              value={trials > 0 ? `${taxaTrialAssinatura.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : "—"}
+              sub="Assinaturas ÷ trials no período"
+              icon={TrendingUp}
+            />
+          </section>
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              title="Assinaturas"
+              value={assinaturas.toLocaleString("pt-BR")}
+              sub="Conversões pagas atribuídas (CAPI)"
+              icon={ShoppingCart}
+            />
+            <KpiCard
+              title="CAC (Custo/Assinatura)"
+              value={custoPorAssinatura > 0 ? formatCurrency(custoPorAssinatura) : "—"}
+              sub="Investimento ÷ assinaturas"
+              icon={Target}
+            />
+            <KpiCard
+              title="Valor de Conversão"
+              value={valorConversao > 0 ? formatCurrency(valorConversao) : "—"}
+              sub={ticketMedio > 0 ? `Ticket médio: ${formatCurrency(ticketMedio)}` : "Receita atribuída (CAPI)"}
+              icon={ReceiptText}
+            />
+            <KpiCard
+              title="ROAS"
+              value={roas > 0 ? `${roas.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}x` : "—"}
+              sub="Receita atribuída ÷ investimento"
+              icon={Repeat2}
+            />
+          </section>
+        </>
+      ) : ecommerceGoogleMode ? (
         <>
           <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <KpiCard

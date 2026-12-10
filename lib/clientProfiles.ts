@@ -14,6 +14,7 @@ export const KOMBUCHA_DA_CA_SLUG = "kombucha-da-ca";
 export const BE_BLUE_SCHOOL_SLUG = "be-blue-school";
 export const SOU_ICARAI_SLUG = "sou-icarai";
 export const MATA_SEDE_SLUG = "mata-sede";
+export const RADAR_SLUG = "radar";
 
 export type ClientIdentity = {
   nome?: string | null;
@@ -262,4 +263,14 @@ export function isMataSede(client?: ClientIdentity | null) {
     nome === "mata sede" ||
     (slug.includes("mata") && slug.includes("sede"))
   );
+}
+
+export function isRadar(client?: ClientIdentity | null) {
+  if (!client) return false;
+  if (client.perfilPanel === "saas" || client.perfilPanel === "radar") return true;
+
+  const slug = normalizeText(client.slug);
+  const nome = normalizeText(client.nome);
+
+  return slug === RADAR_SLUG || nome === "radar";
 }

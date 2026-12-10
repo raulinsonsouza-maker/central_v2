@@ -16,7 +16,7 @@ import { TertuliaPanel } from "@/components/clientes/TertuliaPanel";
 import { VarellaMotosPanel } from "@/components/clientes/VarellaMotosPanel";
 import { CampanhasPanel } from "@/components/clientes/CampanhasPanel";
 import { GoogleCampanhasPanel } from "@/components/clientes/GoogleCampanhasPanel";
-import { isHotelFazendaSaoJoao, isTertulia, isVarellaMotos, isMiguelImoveis, isDrFernandoGuena, isClinicaESpa, isDor, isGranarolo, isFlorien, isAcademyAmericana, isVitoBalducci, isKombucha, isBeBlueSchool, isSouIcarai, isImobClient, isMataSede } from "@/lib/clientProfiles";
+import { isHotelFazendaSaoJoao, isTertulia, isVarellaMotos, isMiguelImoveis, isDrFernandoGuena, isClinicaESpa, isDor, isGranarolo, isFlorien, isAcademyAmericana, isVitoBalducci, isKombucha, isBeBlueSchool, isSouIcarai, isImobClient, isMataSede, isRadar } from "@/lib/clientProfiles";
 import {
   Bar,
   XAxis,
@@ -606,8 +606,11 @@ export function ClienteDashboard({ id, portalMode = false }: { id: string; porta
   const isAcademyPanel = isAcademyAmericana(cliente) && canal !== "google";
   const isKombuchaPanel = isKombucha(cliente) && canal !== "google";
   const isBeBluePanel = isBeBlueSchool(cliente) && canal !== "google";
+  const isSaasPanel = isRadar(cliente) && canal !== "google";
   const isEcommerceMode = isGranarolo(cliente) || isDor(cliente) || isVitoBalducci(cliente) || isMataSede(cliente);
-  const convLabels = React.useMemo(() => isComprasPanel
+  const convLabels = React.useMemo(() => isSaasPanel
+    ? { singular: "trial", plural: "trials", metric: "Custo/Trial", metricFull: "Custo / Trial", kpi: "Meta Custo/Trial", dbKey: "TRIALS", taxa: "TAXA TRIAL", cust: "CUSTO / TRIAL", semResult: "sem trials", crLabel: "CR (clique→trial)", chartKey: "Trials", sub: "Registros concluídos no site (Trial 15 dias)" }
+    : isComprasPanel
     ? { singular: "compra", plural: "compras", metric: "Custo/Compra", metricFull: "Custo / Compra", kpi: "Meta Custo/Compra", dbKey: "COMPRAS", taxa: "TAXA COMPRA", cust: "CUSTO / COMPRA", semResult: "sem compras", crLabel: "CR (clique→compra)", chartKey: "Compras", sub: "Total do período" }
     : isVisitasPanel
     ? { singular: "visita", plural: "visitas", metric: "Custo/Visita", metricFull: "Custo / Visita", kpi: "Meta Custo/Visita", dbKey: "VISITAS", taxa: "VISITAS / 1K", cust: "CUSTO / VISITA", semResult: "sem visitas", crLabel: "Visitas/1k impr.", chartKey: "Visitas", sub: "Visitas ao perfil do Instagram no período" }
@@ -620,7 +623,7 @@ export function ClienteDashboard({ id, portalMode = false }: { id: string; porta
     : isBeBluePanel
     ? { singular: "view de LP", plural: "views de LP", metric: "Custo/View LP", metricFull: "Custo / View LP", kpi: "Meta Custo/View LP", dbKey: "VIEWS LP", taxa: "VIEWS / 1K", cust: "CUSTO / VIEW LP", semResult: "sem views de LP", crLabel: "Views LP/1k impr.", chartKey: "Views LP", sub: "Visualizações da página de destino no período" }
     : { singular: "lead", plural: "leads", metric: "CPL", metricFull: "CPL", kpi: "CPL Alvo", dbKey: "LEADS", taxa: "TAXA CONV.", cust: "CPL", semResult: "sem leads", crLabel: "CR (clique→lead)", chartKey: "Leads", sub: "Total do período" }
-  , [isComprasPanel, isVisitasPanel, isMiguelImoveisPanel, isMiguelPanel, isClinicaESpaPanel, isKombuchaPanel, isBeBluePanel]);
+  , [isSaasPanel, isComprasPanel, isVisitasPanel, isMiguelImoveisPanel, isMiguelPanel, isClinicaESpaPanel, isKombuchaPanel, isBeBluePanel]);
   const isSpecialPanel = isHotelPanel || isTertuliaPanel || isVarellaPanel;
   const { data: painelEspecial } = useQuery({
     queryKey: ["painel-especial", id, canal, presetPeriodo, dateFilter.dataInicio, dateFilter.dataFim, chartAgrupamento],
@@ -1348,6 +1351,7 @@ function formatPercentage(value: number) {
           academyEngajamentoMode={isAcademyPanel || isClinicaESpaPanel}
           kombuchaMode={isKombuchaPanel}
           lpViewsMode={isBeBluePanel}
+          saasMode={isSaasPanel}
         />
       )}
 

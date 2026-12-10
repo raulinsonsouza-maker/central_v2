@@ -49,6 +49,7 @@ export interface MetaInsightPayload {
   profileVisits: number;
   addToCart: number;
   landingPageViews: number;
+  completeRegistrations: number;
   campaignName: string;
   campaignId: string;
 }
@@ -84,6 +85,10 @@ export function mapMetaInsightToFatoPayload(row: MetaInsightRow): MetaInsightPay
   const checkoutIniciado = getActionExact(actions, "initiate_checkout");
   const addToCart = getActionExact(actions, "add_to_cart") || getActionExact(actions, "offsite_conversion.fb_pixel_add_to_cart");
   const landingPageViews = getActionExact(actions, "landing_page_view");
+  const completeRegistrations =
+    getActionExact(actions, "complete_registration") ||
+    getActionExact(actions, "omni_complete_registration") ||
+    getActionExact(actions, "offsite_conversion.fb_pixel_complete_registration");
   const uniqueActions = row.unique_actions ?? [];
   const getUniqueAction = (type: string) => getActionExact(uniqueActions, type);
 
@@ -107,12 +112,18 @@ export function mapMetaInsightToFatoPayload(row: MetaInsightRow): MetaInsightPay
     getActionExact(actions, "purchase") ||
     getActionExact(actions, "omni_purchase") ||
     getActionExact(actions, "offsite_conversion.fb_pixel_purchase") ||
-    getActionExact(actions, "website_purchase");
+    getActionExact(actions, "website_purchase") ||
+    getActionExact(actions, "subscribe") ||
+    getActionExact(actions, "omni_subscribe") ||
+    getActionExact(actions, "offsite_conversion.fb_pixel_subscribe");
   const purchaseValue =
     getActionValueExact(actionValues, "purchase") ||
     getActionValueExact(actionValues, "omni_purchase") ||
     getActionValueExact(actionValues, "offsite_conversion.fb_pixel_purchase") ||
-    getActionValueExact(actionValues, "website_purchase");
+    getActionValueExact(actionValues, "website_purchase") ||
+    getActionValueExact(actionValues, "subscribe") ||
+    getActionValueExact(actionValues, "omni_subscribe") ||
+    getActionValueExact(actionValues, "offsite_conversion.fb_pixel_subscribe");
 
   const leadCount = getActionExact(actions, "lead");
   const leads = leadCount || onFacebookLeads || websiteLeads;
@@ -147,6 +158,7 @@ export function mapMetaInsightToFatoPayload(row: MetaInsightRow): MetaInsightPay
     profileVisits,
     addToCart,
     landingPageViews,
+    completeRegistrations,
     campaignName: row.campaign_name?.trim() ?? "",
     campaignId: row.campaign_id?.trim() ?? "",
   };

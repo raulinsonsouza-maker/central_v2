@@ -25,6 +25,7 @@ export async function upsertFatoMidia(
     profileVisits?: number;
     addToCart?: number;
     landingPageViews?: number;
+    completeRegistrations?: number;
     rawRowHash?: string | null;
     contaId?: string | null;
     campaignName?: string;
@@ -67,6 +68,7 @@ export async function upsertFatoMidia(
       profileVisits: payload.profileVisits ?? 0,
       addToCart: payload.addToCart ?? 0,
       landingPageViews: payload.landingPageViews ?? 0,
+      completeRegistrations: payload.completeRegistrations ?? 0,
       investimento: investimentoDecimal,
       cpl: cplDecimal,
       costPerPurchase: costPerPurchaseDecimal,
@@ -91,6 +93,7 @@ export async function upsertFatoMidia(
       profileVisits: payload.profileVisits ?? 0,
       addToCart: payload.addToCart ?? 0,
       landingPageViews: payload.landingPageViews ?? 0,
+      completeRegistrations: payload.completeRegistrations ?? 0,
       investimento: investimentoDecimal,
       cpl: cplDecimal,
       costPerPurchase: costPerPurchaseDecimal,

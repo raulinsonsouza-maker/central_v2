@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { outcomeCountForFato } from "@/lib/metrics/fatoMidiaOutcome";
-import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isClinicaESpa, isImobClient, isMataSede } from "@/lib/clientProfiles";
+import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isClinicaESpa, isImobClient, isMataSede, isRadar } from "@/lib/clientProfiles";
 import { deriveCampaignResultType, isEngajamentoResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
 
 export async function GET(
@@ -61,6 +61,7 @@ export async function GET(
       websitePurchasesConversionValue: true,
       addToCart: true,
       landingPageViews: true,
+      completeRegistrations: true,
       campaignName: true,
     },
   });
@@ -70,6 +71,7 @@ export async function GET(
   const isKombuchaCliente = isKombucha(cliente);
   const isBeBlueCliente = isBeBlueSchool(cliente);
   const isConversasCliente = isClinicaESpa(cliente) && !isImobClient(cliente);
+  const isSaasCliente = isRadar(cliente);
   // Mata Sede Meta: Análise só com campanhas de vendas (engajamento vai para Social Media)
   const salesOnlyMeta = isMataSede(cliente) && canal === "meta";
 
@@ -145,6 +147,7 @@ export async function GET(
   let totalProfileVisits = 0;
   let totalAddToCart = 0;
   let totalLandingPageViews = 0;
+  let totalCompleteRegistrations = 0;
 
   for (const r of rows) {
     const cn = (r.campaignName ?? "").trim() || "__sem_nome__";
@@ -158,15 +161,19 @@ export async function GET(
     totalProfileVisits += pv;
     totalAddToCart += r.addToCart ?? 0;
     totalLandingPageViews += r.landingPageViews ?? 0;
+    const reg = r.completeRegistrations ?? 0;
+    totalCompleteRegistrations += reg;
     totalLeads += isVisitasCliente && r.canal !== "GOOGLE"
       ? pv
-      : isKombuchaCliente && r.canal !== "GOOGLE"
-        ? (r.addToCart ?? 0)
-        : isBeBlueCliente && r.canal !== "GOOGLE"
-          ? (r.landingPageViews ?? 0)
-          : isConversasCliente && r.canal !== "GOOGLE"
-            ? (r.messagingConversationsStarted ?? 0)
-            : outcomeCountForFato(r.canal, r.leads, r.conversoes, undefined, isComprasCliente && r.canal !== "GOOGLE");
+      : isSaasCliente && r.canal !== "GOOGLE"
+        ? reg
+        : isKombuchaCliente && r.canal !== "GOOGLE"
+          ? (r.addToCart ?? 0)
+          : isBeBlueCliente && r.canal !== "GOOGLE"
+            ? (r.landingPageViews ?? 0)
+            : isConversasCliente && r.canal !== "GOOGLE"
+              ? (r.messagingConversationsStarted ?? 0)
+              : outcomeCountForFato(r.canal, r.leads, r.conversoes, undefined, isComprasCliente && r.canal !== "GOOGLE");
     totalImpressoes += r.impressoes;
     totalCliques += r.cliques;
     totalPurchases += r.purchases ?? 0;
@@ -185,6 +192,8 @@ export async function GET(
   const custoPorCompra = totalPurchases > 0 ? totalInvestimento / totalPurchases : 0;
   const roas = totalInvestimento > 0 ? totalValorConversao / totalInvestimento : 0;
   const ticketMedio = totalPurchases > 0 ? totalValorConversao / totalPurchases : 0;
+  const custoPorTrial = totalCompleteRegistrations > 0 ? totalInvestimento / totalCompleteRegistrations : 0;
+  const taxaTrialAssinatura = totalCompleteRegistrations > 0 ? (totalPurchases / totalCompleteRegistrations) * 100 : 0;
   const diasSelecionados = Math.max(
     1,
     Math.floor((dataFim.getTime() - dataInicio.getTime()) / (24 * 60 * 60 * 1000)) + 1
@@ -217,6 +226,11 @@ export async function GET(
     custoPorVisita: Math.round(custoPorVisita * 100) / 100,
     addToCart: totalAddToCart,
     landingPageViews: totalLandingPageViews,
+    completeRegistrations: totalCompleteRegistrations,
+    custoPorTrial: Math.round(custoPorTrial * 100) / 100,
+    assinaturas: totalPurchases,
+    custoPorAssinatura: Math.round(custoPorCompra * 100) / 100,
+    taxaTrialAssinatura: Math.round(taxaTrialAssinatura * 100) / 100,
     ...(salesOnlyMeta
       ? {
           investimentoVendas: Math.round(investimentoVendas * 100) / 100,

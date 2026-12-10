@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { findFatosByClienteAndPeriod } from "@/lib/repositories/fatosMidiaRepository";
 import { findClienteById } from "@/lib/repositories/clientesRepository";
 import { outcomeCountForFato } from "@/lib/metrics/fatoMidiaOutcome";
-import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isMataSede } from "@/lib/clientProfiles";
+import { isFlorien, isDor, isGranarolo, isKombucha, isBeBlueSchool, isMataSede, isRadar } from "@/lib/clientProfiles";
 import { deriveCampaignResultType, isVendasResultType } from "@/lib/meta/campaignResultType";
 import { startOfWeek, endOfWeek, getISOWeek, getYear } from "date-fns";
 
@@ -83,14 +83,17 @@ export async function GET(
   const isComprasCliente = isDor(cliente) || isGranarolo(cliente) || isMataSede(cliente);
   const isKombuchaCliente = isKombucha(cliente);
   const isBeBlueCliente = isBeBlueSchool(cliente);
+  const isSaasCliente = isRadar(cliente);
   const getLeads = (f: (typeof fatos)[number]) =>
     usesProfileVisits && f.canal !== "GOOGLE"
       ? ((f as { profileVisits?: number }).profileVisits ?? 0)
-      : isKombuchaCliente && f.canal !== "GOOGLE"
-        ? ((f as { addToCart?: number }).addToCart ?? 0)
-        : isBeBlueCliente && f.canal !== "GOOGLE"
-          ? ((f as { landingPageViews?: number }).landingPageViews ?? 0)
-          : outcomeCountForFato(f.canal, f.leads, f.conversoes, undefined, isComprasCliente && f.canal !== "GOOGLE");
+      : isSaasCliente && f.canal !== "GOOGLE"
+        ? ((f as { completeRegistrations?: number }).completeRegistrations ?? 0)
+        : isKombuchaCliente && f.canal !== "GOOGLE"
+          ? ((f as { addToCart?: number }).addToCart ?? 0)
+          : isBeBlueCliente && f.canal !== "GOOGLE"
+            ? ((f as { landingPageViews?: number }).landingPageViews ?? 0)
+            : outcomeCountForFato(f.canal, f.leads, f.conversoes, undefined, isComprasCliente && f.canal !== "GOOGLE");
 
   if (agrupamento === "semanal") {
     const byWeek = new Map<

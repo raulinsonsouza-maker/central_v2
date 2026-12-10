@@ -111,6 +111,7 @@ model FatoMidiaDiario {
   profileVisits                   Int      @default(0)
   addToCart                       Int      @default(0)
   landingPageViews                Int      @default(0)
+  completeRegistrations           Int      @default(0)
   campaignName                    String   @default("")
   campaignId                      String   @default("")
   cliente                         Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
